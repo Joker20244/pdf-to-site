@@ -83,9 +83,18 @@ async function run(file){
       const page=await pdf.getPage(p);
       const tc=await page.getTextContent();
       let pl=pageLines(tc,p,page.view[2]-page.view[0]);
-      if(pl.reduce((a,l)=>a+l.t.length,0)<20&&p<=30){
-        prog('الصفحة '+p+' صورة، بقرأها بالـ OCR (أول مرة ممكن تاخد دقيقة)');
-        try{pl=normOcr(await ocrPage(page,p,m=>{if(m.status==='recognizing text')prog('OCR صفحة '+p+' ... '+Math.round(m.progress*100)+'%')}));usedOcr=true}catch(e){console.error(e);ocrFail=e.message}
+      const chars=pl.reduce((a,l)=>a+l.t.length,0);
+      const flips=pl.reduce((a,l)=>a+(l.flipped||0),0);
+      const single=tc.items.filter(i=>i.str&&i.str.trim().length===1).length;
+      const fragmented=tc.items.length>30&&single>tc.items.length*0.55;
+      if((chars<20||flips>=3||fragmented)&&p<=30){
+        const why=chars<20?'صورة':'قراءتها ضعيفة';
+        prog('الصفحة '+p+' '+why+'، بعدّي عليها تاني بالـ OCR عشان تطلع أدق');
+        try{
+          const oc=normOcr(await ocrPage(page,p,m=>{if(m.status==='recognizing text')prog('تدقيق صفحة '+p+' بالـ OCR ... '+Math.round(m.progress*100)+'%')}));
+          const score=l=>l.reduce((a,x)=>a+((x.t.match(/[\u0600-\u06FF]/g)||[]).length),0);
+          if(chars<20||score(oc)>score(pl)*1.12){pl=oc;usedOcr=true}
+        }catch(e){console.error(e);ocrFail=e.message}
       }
       lines.push(...pl);
       if(p<=12){const vp=page.getViewport({scale:0.9});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;imgs[p]=c.toDataURL('image/jpeg',0.6)}
@@ -100,6 +109,25 @@ async function run(file){
     CUR=null;window.OCRNOTE=usedOcr?'تمت قراءة صفحات الصور بالـ OCR، ممكن يكون فيه أخطاء في بعض الكلمات':(ocrFail?'فشل الـ OCR: '+ocrFail:'');build(doc,imgs,pdf.numPages);
     $('#load').hidden=true;$('#site').hidden=false;window.scrollTo(0,0);
   }catch(e){console.error(e);$('#load').hidden=true;$('#start').hidden=false;$('#start').querySelector('.small').textContent='مقدرتش أقرأ الملف: '+e.message}
+}
+function fixRtl(t){
+  if(!/[\u0600-\u06FF]/.test(t))return t;
+  const ws=t.split(' ');
+  const ar=ws.filter(w=>/[\u0600-\u06FF]/.test(w));
+  if(ar.length<2)return t;
+  const endsLa=ar.filter(w=>/لا$/.test(w)&&w.length>3).length;
+  const startsAl=ar.filter(w=>/^ال/.test(w)).length;
+  const endsWaw=ar.filter(w=>/وو$/.test(w)).length;
+  if(endsLa>=2&&endsLa>Math.max(1,startsAl*2)||endsWaw>=3){
+    return ws.map(w=>{
+      if(!/[\u0600-\u06FF]/.test(w))return w;
+      const lead=(w.match(/^[^\u0600-\u06FF]+/)||[''])[0],tail=(w.match(/[^\u0600-\u06FF]+$/)||[''])[0];
+      const core=w.slice(lead.length,w.length-tail.length);
+      const sw=s=>({'(':')',')':'(','[':']',']':'[','{':'}','}':'{'}[s])||s;
+      return tail.split('').map(sw).join('')+[...core].reverse().join('')+lead.split('').map(sw).join('');
+    }).join(' ').replace(/([\d٠-٩][\d٠-٩.,٫٬%]*)/g,m=>[...m].reverse().join(''));
+  }
+  return t;
 }
 function pageLines(tc,p,pw){
   const it=tc.items.filter(i=>i.str).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],h:Math.abs(i.transform[3])||i.height||10,w:i.width,f:i.fontName}));
@@ -116,8 +144,10 @@ function pageLines(tc,p,pw){
     const rtl=/[\u0590-\u08FF\uFB50-\uFEFF]/.test(r.items.map(i=>i.s).join(''));
     r.items.sort((a,b)=>rtl?b.x-a.x:a.x-b.x);
     let t='';r.items.forEach((i,k)=>{if(k){const q=r.items[k-1];const gap=rtl?q.x-(i.x+i.w):i.x-(q.x+q.w);if(gap>Math.max(i.h,q.h)*0.22&&!/\s$/.test(t)&&!/^\s/.test(i.s))t+=' '}t+=i.s});t=t.normalize('NFKC');
+    const fx=fixRtl(t);const fl=fx!==t;t=fx;
+    t=t.replace(/\s+([\u064B-\u0652\u0670])/g,'$1').replace(/([\u064B-\u0652\u0670])\s+/g,'$1');
     const h=Math.max(...r.items.filter(i=>i.s.trim()).map(i=>i.h),1);
-    return {t:t.replace(/\s+/g,' ').trim(),y:r.y,h:Math.round(h*10)/10,p,x:Math.min(...r.items.map(i=>i.x))};
+    return {t:t.replace(/\s+/g,' ').trim(),y:r.y,h:Math.round(h*10)/10,p,x:Math.min(...r.items.map(i=>i.x)),flipped:fl?1:0};
   }).filter(l=>l.t&&!/^\d{1,2}\/\d{1,2}\/\d{2,4},?\s.*(AM|PM)?$/.test(l.t)&&!/^file:\/\//.test(l.t)&&!/^\d+\/\d+$/.test(l.t));
 }
 function cleanLines(lines,np){
@@ -138,8 +168,10 @@ function pickTitle(ls,meta,fname){
 function structure(lines){
   const cnt={};lines.forEach(l=>{const k=Math.round(l.h);cnt[k]=(cnt[k]||0)+l.t.length});
   const body=+Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0][0]||10;
-  const sizes=[...new Set(lines.filter(l=>l.h>=body*1.2).map(l=>Math.round(l.h)))].sort((a,b)=>b-a);
-  const lvl=l=>{const r=Math.round(l.h);if(r<body*1.2)return 0;const i=sizes.indexOf(r);return i<=0?1:2};
+  let th=1.2;
+  let sizes=[...new Set(lines.filter(l=>l.h>=body*th).map(l=>Math.round(l.h)))].sort((a,b)=>b-a);
+  if(!sizes.length&&lines.length>6){th=1.08;sizes=[...new Set(lines.filter(l=>l.h>=body*th).map(l=>Math.round(l.h)))].sort((a,b)=>b-a)}
+  const lvl=l=>{const r=Math.round(l.h);if(r<body*th)return 0;const i=sizes.indexOf(r);return i<=0?1:2};
   const bul=/^([•●▪■◦\-–—*·]|\d{1,2}[.)]|[a-zA-Z][.)]|[٠-٩]{1,2}[.)])\s*/;
   const secs=[];let cur=null,prev=null;
   const start=(t,p,l)=>{cur={title:t,page:p,level:l,blocks:[]};secs.push(cur)};
@@ -158,7 +190,15 @@ function structure(lines){
     prev={heading:false,page:l.p,y:l.y,h:l.h};
   }
   // definitions
-  secs.forEach(s=>s.blocks.forEach(b=>{if(b.k==='p'||b.k==='li'){const m=/^(.{2,38}?)\s*[:：]\s+(.{12,})$/.exec(b.t);if(m&&!/^(fig|figure|table|algorithm|شكل|جدول|مثال|ملاحظة|تنبيه|تذكر|لاحظ|مهم|خلاصة|example|note|tip|remember|important)\b/i.test(m[1].trim())){b.k='def';b.a=m[1];b.b=m[2]}}}));
+  const noDef=/^(fig|figure|table|algorithm|شكل|جدول|مثال|ملاحظة|تنبيه|تذكر|لاحظ|مهم|خلاصة|example|note|tip|remember|important)\b/i;
+  secs.forEach(s=>s.blocks.forEach(b=>{if(b.k==='p'||b.k==='li'){
+    const m=/^(.{2,38}?)\s*[:：]\s+(.{12,})$/.exec(b.t);
+    if(m&&!noDef.test(m[1].trim())){b.k='def';b.a=m[1];b.b=m[2];return}
+    const m2=/^(?:تعريف|يُقصد ب|يقصد ب|مفهوم)\s+(.{2,40}?)\s*(?:[:：]|\s+(?:هو|هي)\s+)\s*(.{12,})$/.exec(b.t);
+    if(m2){b.k='def';b.a=m2[1];b.b=m2[2];return}
+    const m3=/^([\u0600-\u06FF][^:：؟?]{1,34}?)\s+(?:هو|هي|عبارة عن|هو عبارة عن|هي عبارة عن)\s+(.{15,})$/.exec(b.t);
+    if(m3&&m3[1].trim().split(/\s+/).length<=4&&!/^[وفب]/.test(m3[1])&&!noDef.test(m3[1])){b.k='def';b.a=m3[1];b.b=m3[2]}
+  }}));
   // merge tiny sections
   const out=[];secs.forEach(s=>{if(!s.blocks.length&&s.level===2&&out.length){out[out.length-1].blocks.push({k:'p',t:s.title})}else if(s.blocks.length||s.level===1)out.push(s)});
   return out.length?out:[{title:'المحتوى',page:1,level:1,blocks:[{k:'p',t:'ملقتش نص قابل للقراءة. غالبًا الملف صور (ممسوح ضوئيًا).'}]}];
@@ -166,7 +206,7 @@ function structure(lines){
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const TYPES={lesson:'درس / شرح',quiz:'أسئلة وتدريبات',story:'قصة / نص سردي',report:'تقرير وأرقام',plan:'خطة / قائمة',article:'مقال عام'};
 const THEME={lesson:'pastel',quiz:'pastel',story:'paper',report:'satreen',plan:'joker',article:'joker'};
-const isQ=t=>/[؟?]\s*$/.test(t||'')||/^(س|سؤال|question|q)\s*\d*\s*[:：.)\-]/i.test(t||'');
+const isQ=t=>/[؟?]\s*$/.test(t||'')||/^(س|سؤال|question|q)\s*\d*\s*[:：.)\-]/i.test(t||'')||/^(ما(?=\s)|ماذا|لماذا|كيف(?=\s)|متى|أين|اين(?=\s)|علّل|علل(?=\s)|بيّن|بين(?=\s)|اشرح|قارن|اختر|أكمل|اكمل|عرّف|عرف(?=\s)|عدّد|عدد(?=\s)|استخرج|حدّد|حدد(?=\s)|ناقش|فسّر|فسر|ضع(?=\s))/ .test(t||'');
 const isA=t=>/^(ج|الإجابة|الاجابة|answer|a)\s*[:：.)\-]/i.test(t||'');
 function detect(secs){
   const bl=secs.flatMap(s=>s.blocks),nb=bl.length||1;
@@ -181,7 +221,7 @@ function detect(secs){
   const lis=bl.filter(b=>b.k==='li');const liw=lis.length?lis.reduce((a,b)=>a+b.t.split(/\s+/).length,0)/lis.length:0;
   const paras=bl.filter(b=>b.k==='p');const avg=paras.length?paras.reduce((a,b)=>a+b.t.split(/\s+/).length,0)/paras.length:0;
   const sc={
-    quiz:qs>=3?(qs/nb)*3.2:0,
+    quiz:(qs>=3?(qs/nb)*3.2:(qs>=1?0.3:0))+(/(اختر الإجابة|الإجابة الصحيحة|صح أم خطأ|ضع علامة|ضع \(|اختر ما يناسب|أكمل ما يلي|اكمل ما يلي)/.test(txt)?0.5:0),
     report:Math.min(kp*0.22,1.5)+Math.min(rk/words*60,1.2)+(kp>=2?(nums/words)*2:0),
     lesson:(defs/nb)*2.2+Math.min(lk/nb*2,1.4)+(secs.length>=4?.2:0),
     plan:(li/nb>.35&&liw<18?(li/nb)*1.6+.2:0),
@@ -293,4 +333,5 @@ function wire(){
     if(f)f.style.width=p+'%';if(lbl)lbl.textContent=tx}
   upd();
 }
+window.__PDE={run,pageLines,cleanLines,structure,detect,pickTitle,fixRtl};
 })();
