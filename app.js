@@ -124,7 +124,8 @@ function fixRtl(t){
       const lead=(w.match(/^[^\u0600-\u06FF]+/)||[''])[0],tail=(w.match(/[^\u0600-\u06FF]+$/)||[''])[0];
       const core=w.slice(lead.length,w.length-tail.length);
       const sw=s=>({'(':')',')':'(','[':']',']':'[','{':'}','}':'{'}[s])||s;
-      return tail.split('').map(sw).join('')+[...core].reverse().join('')+lead.split('').map(sw).join('');
+      const revG=s=>{if(typeof Intl!=='undefined'&&Intl.Segmenter){const sg=new Intl.Segmenter('ar',{granularity:'grapheme'});return [...sg.segment(s)].map(x=>x.segment).reverse().join('')}return [...s].reverse().join('')};
+      return tail.split('').map(sw).join('')+revG(core)+lead.split('').map(sw).join('');
     }).join(' ').replace(/([\d٠-٩][\d٠-٩.,٫٬%]*)/g,m=>[...m].reverse().join(''));
   }
   return t;
@@ -133,7 +134,9 @@ function pageLines(tc,p,pw){
   const it=tc.items.filter(i=>i.str).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],h:Math.abs(i.transform[3])||i.height||10,w:i.width,f:i.fontName}));
   const mid=pw/2;const cross=it.filter(i=>i.x<mid-4&&i.x+i.w>mid+4&&i.s.trim().length>3).length;
   const L=it.filter(i=>i.x+i.w/2<mid).length,R=it.length-L;
-  const two=pw&&it.length>40&&cross<=it.length*0.04&&L>it.length*0.3&&R>it.length*0.3&&!it.some(i=>i.x<mid-4&&i.x+i.w>mid+4&&i.w>pw*0.6&&i.s.trim().length>25&&false);
+  const rws=[];for(const i of it){const r=rws.find(r=>Math.abs(r.y-i.y)<Math.max(2,i.h*0.4));r?r.items.push(i):rws.push({y:i.y,items:[i]})}
+  const fullW=rws.filter(r=>Math.min(...r.items.map(i=>i.x))<mid-10&&Math.max(...r.items.map(i=>i.x+i.w))>mid+10).length;
+  const two=pw&&it.length>40&&rws.length>=6&&fullW<=rws.length*0.25&&cross<=it.length*0.04&&L>it.length*0.3&&R>it.length*0.3;
   const arab=it.filter(i=>/[\u0590-\u08FF\uFB50-\uFEFF]/.test(i.s)).length>it.length/2;
   const side=i=>two?((i.x+i.w/2<mid)?(arab?1:0):(arab?0:1)):0;
   it.sort((a,b)=>side(a)-side(b)||b.y-a.y||a.x-b.x);
@@ -142,13 +145,29 @@ function pageLines(tc,p,pw){
   rows.sort((a,b)=>a.sd-b.sd||b.y-a.y);
   return rows.map(r=>{
     const rtl=/[\u0590-\u08FF\uFB50-\uFEFF]/.test(r.items.map(i=>i.s).join(''));
+    const mkRe=/^[\u064B-\u0652\u0670\u0640\u06D6-\u06ED\u08F0-\u08FF\s]+$/;
+    const bases=r.items.filter(i=>!mkRe.test(i.s));
+    r.items.filter(i=>mkRe.test(i.s)&&i.s.trim()).forEach(m=>{
+      const cx=m.x+m.w/2;let best=null,bk=1e18;
+      bases.forEach(b=>{const lo=b.x,hi=b.x+b.w;const d=cx<lo?lo-cx:(cx>hi?cx-hi:0);const key=d*1e6+Math.abs(cx-(lo+hi)/2);if(key<bk){bk=key;best=b}});
+      if(best)best.s+=m.s.replace(/\s+/g,'');
+    });
+    if(bases.length)r.items=bases;
     r.items.sort((a,b)=>rtl?b.x-a.x:a.x-b.x);
     let t='';r.items.forEach((i,k)=>{if(k){const q=r.items[k-1];const gap=rtl?q.x-(i.x+i.w):i.x-(q.x+q.w);if(gap>Math.max(i.h,q.h)*0.22&&!/\s$/.test(t)&&!/^\s/.test(i.s))t+=' '}t+=i.s});t=t.normalize('NFKC');
     const fx=fixRtl(t);const fl=fx!==t;t=fx;
     t=t.replace(/\s+([\u064B-\u0652\u0670])/g,'$1').replace(/([\u064B-\u0652\u0670])\s+/g,'$1');
+    t=t.replace(/[\u0600-\u06FF]*\u0649[\u0600-\u06FF]/g,w=>{let a=[...w];for(let i=0;i<a.length-1;i++){if(a[i]==='\u0649'&&/[\u0621-\u064A]/.test(a[i+1])){const x=a[i];a[i]=a[i+1];a[i+1]=x}}return a.join('')});
+    t=t.split(' ').map(w=>{
+      if(!/[\u0600-\u06FF]/.test(w))return w;
+      const tn=(w.match(/\u064B/g)||[]).length;
+      if(tn&&w.indexOf('\u064B')<w.length-1)w=w.replace(/\u064B/g,'')+'\u064B'.repeat(tn);
+      return w;
+    }).join(' ');
+    t=t.replace(/\s+([:：،؛.؟?])(?=\s|$)/g,'$1');
     const h=Math.max(...r.items.filter(i=>i.s.trim()).map(i=>i.h),1);
     return {t:t.replace(/\s+/g,' ').trim(),y:r.y,h:Math.round(h*10)/10,p,x:Math.min(...r.items.map(i=>i.x)),flipped:fl?1:0};
-  }).filter(l=>l.t&&!/^\d{1,2}\/\d{1,2}\/\d{2,4},?\s.*(AM|PM)?$/.test(l.t)&&!/^file:\/\//.test(l.t)&&!/^\d+\/\d+$/.test(l.t));
+  }).filter(l=>l.t&&/[\u0600-\u06FFA-Za-z0-9٠-٩]/.test(l.t)&&!/^\d{1,2}\/\d{1,2}\/\d{2,4},?\s.*(AM|PM)?$/.test(l.t)&&!/^file:\/\//.test(l.t)&&!/^\d+\/\d+$/.test(l.t));
 }
 function cleanLines(lines,np){
   const norm=t=>t.replace(/[0-9٠-٩]+/g,'#').replace(/\s+/g,' ').trim().toLowerCase();
@@ -206,7 +225,7 @@ function structure(lines){
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const TYPES={lesson:'درس / شرح',quiz:'أسئلة وتدريبات',story:'قصة / نص سردي',report:'تقرير وأرقام',plan:'خطة / قائمة',article:'مقال عام'};
 const THEME={lesson:'pastel',quiz:'pastel',story:'paper',report:'satreen',plan:'joker',article:'joker'};
-const isQ=t=>/[؟?]\s*$/.test(t||'')||/^(س|سؤال|question|q)\s*\d*\s*[:：.)\-]/i.test(t||'')||/^(ما(?=\s)|ماذا|لماذا|كيف(?=\s)|متى|أين|اين(?=\s)|علّل|علل(?=\s)|بيّن|بين(?=\s)|اشرح|قارن|اختر|أكمل|اكمل|عرّف|عرف(?=\s)|عدّد|عدد(?=\s)|استخرج|حدّد|حدد(?=\s)|ناقش|فسّر|فسر|ضع(?=\s))/ .test(t||'');
+const isQ=t=>{if(!t||/[:：]\s*$/.test(t))return false;return /[؟?]\s*$/.test(t)||/^(س|سؤال|question|q)\s*\d*\s*[:：.)\-]/i.test(t)||/^(ما(?=\s)|ماذا|لماذا|كيف(?=\s)|متى|أين|اين(?=\s)|علّل|علل(?=\s)|بيّن|بين(?=\s)|اشرح|قارن|اختر|أكمل|اكمل|عرّف|عرف(?=\s)|عدّد|عدد(?=\s)|استخرج|حدّد|حدد(?=\s)|ناقش|فسّر|فسر|ضع(?=\s))/.test(t)};
 const isA=t=>/^(ج|الإجابة|الاجابة|answer|a)\s*[:：.)\-]/i.test(t||'');
 function detect(secs){
   const bl=secs.flatMap(s=>s.blocks),nb=bl.length||1;
