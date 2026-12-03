@@ -163,6 +163,17 @@ function pageLines(tc,p,pw){
   const rows=[];
   for(const i of it){const sd=side(i);const r=rows.find(r=>r.sd===sd&&Math.abs(r.y-i.y)<Math.max(2,i.h*0.4));r?r.items.push(i):rows.push({y:i.y,sd,items:[i]})}
   rows.sort((a,b)=>a.sd-b.sd||b.y-a.y);
+  // table columns: align cell boundaries across rows (single-column pages)
+  if(!two&&rows.length>=3){
+    const bnd=[];
+    rows.forEach(r=>{const it2=[...r.items].sort((a,b)=>b.x-a.x);
+      for(let k=1;k<it2.length;k++){const q=it2[k-1],c=it2[k];const mh=Math.max(q.h,c.h);const gap=q.x-(c.x+c.w);if(gap>mh)bnd.push(c.x+c.w+gap/2)}});
+    bnd.sort((a,b)=>a-b);
+    const cl=[];bnd.forEach(x=>{const c=cl[cl.length-1];if(c&&x-c.x<18){c.x=(c.x*c.n+x)/(c.n+1);c.n++}else cl.push({x,n:1})});
+    const cols=cl.filter(c=>c.n>=3).map(c=>c.x);
+    if(cols.length)rows.forEach(r=>{const it2=[...r.items].sort((a,b)=>b.x-a.x);r.sp=[];
+      cols.forEach(gx=>{for(let k=1;k<it2.length;k++){const q=it2[k-1],c=it2[k];const gap=q.x-(c.x+c.w);if(gap>1&&Math.abs(c.x+c.w+gap/2-gx)<22){r.sp.push(gx);break}}})});
+  }
   return rows.map(r=>{
     const rtl=/[\u0590-\u08FF\uFB50-\uFEFF]/.test(r.items.map(i=>i.s).join(''));
     const mkRe=/^[\u064B-\u0652\u0670\u0640\u06D6-\u06ED\u08F0-\u08FF\s]+$/;
@@ -178,7 +189,7 @@ function pageLines(tc,p,pw){
     if(rtl)for(let k=0;k<r.items.length-1;k++){const A=r.items[k],B=r.items[k+1];
       const isAlf=i=>/^[\u0622\u0623\u0625\u0627\uFE81-\uFE88]$/.test(i.s),isLam=i=>/^[\u0644\uFEDD-\uFEE0]$/.test(i.s);
       if(isAlf(A)&&isLam(B)){const ov=Math.min(A.x+A.w,B.x+B.w)-Math.max(A.x,B.x);if(ov>Math.min(A.w,B.w)*0.35){r.items[k]=B;r.items[k+1]=A}}}
-    let t='';r.items.forEach((i,k)=>{if(k){const q=r.items[k-1];const gap=rtl?q.x-(i.x+i.w):i.x-(q.x+q.w);const mh=Math.max(i.h,q.h);if(gap>mh*2.2)t+='\t';else if(gap>mh*0.22&&!/\s$/.test(t)&&!/^\s/.test(i.s))t+=' '}t+=i.s});t=t.normalize('NFKC');
+    let t='';r.items.forEach((i,k)=>{if(k){const q=r.items[k-1];const gap=rtl?q.x-(i.x+i.w):i.x-(q.x+q.w);const mh=Math.max(i.h,q.h);if(gap>mh*1.3||(r.sp&&r.sp.length&&gap>1&&r.sp.some(gx=>Math.abs(gx-(i.x+i.w+gap/2))<22))){t+='\t';(r.gx=r.gx||[]).push(gap)}else if(gap>mh*0.22&&!/\s$/.test(t)&&!/^\s/.test(i.s))t+=' '}t+=i.s});t=t.normalize('NFKC');
     const fx=fixRtl(t);const fl=fx!==t;t=fx;
     t=t.replace(/\s+([\u064B-\u0652\u0670])/g,'$1');
     t=t.replace(/([\u064B-\u0652\u0670])\1+/g,'$1');
@@ -197,7 +208,7 @@ function pageLines(tc,p,pw){
     t=t.replace(/(?:\.\s*){4,}/g,' …… ');
     t=t.replace(/\s+([:：،؛.؟?])(?=\s|$)/g,'$1');
     const h=Math.max(...r.items.filter(i=>i.s.trim()).map(i=>i.h),1);
-    return {t:t.replace(/\s+/g,' ').trim(),y:r.y,h:Math.round(h*10)/10,p,x:Math.min(...r.items.map(i=>i.x)),flipped:fl?1:0};
+    return {t:t.replace(/[^\S\t]+/g,' ').trim(),gx:r.gx,y:r.y,h:Math.round(h*10)/10,p,x:Math.min(...r.items.map(i=>i.x)),flipped:fl?1:0};
   }).filter(l=>l.t&&/[\u0621-\u064A\u0671-\u06D3A-Za-z0-9٠-٩]/.test(l.t)&&!/^\d{1,2}\/\d{1,2}\/\d{2,4},?\s.*(AM|PM)?$/.test(l.t)&&!/^file:\/\//.test(l.t)&&!/^\d+\/\d+$/.test(l.t));
 }
 function cleanLines(lines,np){
@@ -216,6 +227,13 @@ function pickTitle(ls,meta,fname){
   return fname.replace(/[_-]+/g,' ');
 }
 function structure(lines){
+  {let k=0;const tb=l=>l.t.includes('\t');
+   while(k<lines.length){if(!tb(lines[k])){k++;continue}
+     let j=k;while(j<lines.length&&tb(lines[j]))j++;
+     const run=lines.slice(k,j),cs=run.map(l=>l.t.split('\t').length),mode=[...cs].sort((a,b)=>a-b)[Math.floor(cs.length/2)];
+     if(run.length>=3&&mode>=2&&cs.filter(c=>c===mode).length>=run.length*0.7)run.forEach(l=>{l.tbl=mode});
+     else run.forEach(l=>{l.t=l.t.replace(/\t+/g,' ').replace(/\s+/g,' ').trim()});
+     k=j}}
   const cnt={};lines.forEach(l=>{const k=Math.round(l.h);cnt[k]=(cnt[k]||0)+l.t.length});
   const body=+(Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0]||[10])[0]||10;
   let th=1.2;
@@ -232,10 +250,14 @@ function structure(lines){
       prev={heading:true,page:l.p,h:l.h,y:l.y};continue;
     }
     if(!cur)start('المقدمة',l.p,1);
-    if(l.t.includes('\t')){const cells=l.t.split('\t').map(x=>x.trim());while(cells.length&&!cells[cells.length-1])cells.pop();while(cells.length&&!cells[0])cells.shift();
-      const lt=cur.blocks[cur.blocks.length-1];
-      if(lt&&lt.k==='table'&&lt.rows[0].length===cells.length)lt.rows.push(cells);else cur.blocks.push({k:'table',rows:[cells]});
-      prev={heading:false,page:l.p,y:l.y,h:l.h};continue}
+    if(l.tbl&&l.t.includes('\t')){const cells=l.t.split('\t').map(x=>x.trim());while(cells.length&&!cells[cells.length-1])cells.pop();while(cells.length&&!cells[0])cells.shift();
+      if(cells.length>l.tbl&&l.gx&&l.gx.length>=cells.length-1){const keep=l.gx.map((g,j)=>[g,j]).sort((a,b)=>b[0]-a[0]).slice(0,l.tbl-1).map(x=>x[1]).sort((a,b)=>a-b);
+        const nc=[cells[0]];let cur2=0;for(let j=1;j<cells.length;j++){if(keep.includes(j-1))nc.push(cells[j]);else nc[nc.length-1]+=' '+cells[j]}cells.splice(0,cells.length,...nc)}
+      if(cells.length===l.tbl&&!/[:：،]\s*$/.test(cells[cells.length-1])){
+        const lt=cur.blocks[cur.blocks.length-1];
+        if(lt&&lt.k==='table'&&lt.rows[0].length===cells.length)lt.rows.push(cells);else cur.blocks.push({k:'table',rows:[cells]});
+        prev={heading:false,page:l.p,y:l.y,h:l.h};continue}
+      l.t=l.t.replace(/\t+/g,' ').replace(/\s+/g,' ').trim()}
     const bm=bul.exec(l.t);
     const last=cur.blocks[cur.blocks.length-1];
     if(bm&&bm[0].length){cur.blocks.push({k:'li',t:l.t.replace(bul,'').trim()})}
