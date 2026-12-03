@@ -156,12 +156,17 @@ function pageLines(tc,p,pw){
     r.items.sort((a,b)=>rtl?b.x-a.x:a.x-b.x);
     let t='';r.items.forEach((i,k)=>{if(k){const q=r.items[k-1];const gap=rtl?q.x-(i.x+i.w):i.x-(q.x+q.w);if(gap>Math.max(i.h,q.h)*0.22&&!/\s$/.test(t)&&!/^\s/.test(i.s))t+=' '}t+=i.s});t=t.normalize('NFKC');
     const fx=fixRtl(t);const fl=fx!==t;t=fx;
-    t=t.replace(/\s+([\u064B-\u0652\u0670])/g,'$1').replace(/([\u064B-\u0652\u0670])\s+/g,'$1');
+    t=t.replace(/\s+([\u064B-\u0652\u0670])/g,'$1');
+    t=t.replace(/([\u064B-\u0652\u0670])\1+/g,'$1');
+    t=t.replace(/([\u064B-\u0652\u0670]{3,})/g,s=>s.slice(0,2));
+    t=t.replace(/([.!؟?,،:：؛])\s*[\u064B-\u0652\u0670]+/g,'$1');
     t=t.replace(/[\u0600-\u06FF]*\u0649[\u0600-\u06FF]/g,w=>{let a=[...w];for(let i=0;i<a.length-1;i++){if(a[i]==='\u0649'&&/[\u0621-\u064A]/.test(a[i+1])){const x=a[i];a[i]=a[i+1];a[i+1]=x}}return a.join('')});
     t=t.split(' ').map(w=>{
       if(!/[\u0600-\u06FF]/.test(w))return w;
-      const tn=(w.match(/\u064B/g)||[]).length;
-      if(tn&&w.indexOf('\u064B')<w.length-1)w=w.replace(/\u064B/g,'')+'\u064B'.repeat(tn);
+      const tp=w.match(/^([\s\S]*?)([^\u0600-\u06FF]+)$/);
+      const core=tp?tp[1]:w,tail=tp?tp[2]:'';
+      const tn=(core.match(/\u064B/g)||[]).length;
+      if(tn&&core.indexOf('\u064B')<core.length-1)return core.replace(/\u064B/g,'')+'\u064B'.repeat(tn)+tail;
       return w;
     }).join(' ');
     t=t.replace(/\s+([:：،؛.؟?])(?=\s|$)/g,'$1');
