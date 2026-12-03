@@ -148,6 +148,8 @@ function pageLines(tc,p,pw){
      let j=k-1,sp=false;while(same(j)&&!it[j].s.trim()){sp=true;j--}
      if(same(j)&&AF.test(it[j].s)){i.s='\u0627\u0644'+it[j].s;it[j].s='';for(let q=j+1;q<k;q++)it[q].s=''}
      else if(sp){i.s='\u0644\u0627';for(let q=j+1;q<k;q++)it[q].s=''}});
+   const LIG2={'\u0627\u0644':'\u0644\u0627','\u0625\u0644':'\u0644\u0625','\u0623\u0644':'\u0644\u0623','\u0622\u0644':'\u0644\u0622'};
+   it.forEach(i=>{if(LIG2[i.s])i.s=LIG2[i.s]});
    it=it.filter(i=>i.s)}
   const mid=pw/2;const cross=it.filter(i=>i.x<mid-4&&i.x+i.w>mid+4&&i.s.trim().length>3).length;
   const L=it.filter(i=>i.x+i.w/2<mid).length,R=it.length-L;
@@ -173,7 +175,10 @@ function pageLines(tc,p,pw){
     });
     if(bases.length)r.items=bases;
     r.items.sort((a,b)=>rtl?b.x-a.x:a.x-b.x);
-    let t='';r.items.forEach((i,k)=>{if(k){const q=r.items[k-1];const gap=rtl?q.x-(i.x+i.w):i.x-(q.x+q.w);if(gap>Math.max(i.h,q.h)*0.22&&!/\s$/.test(t)&&!/^\s/.test(i.s))t+=' '}t+=i.s});t=t.normalize('NFKC');
+    if(rtl)for(let k=0;k<r.items.length-1;k++){const A=r.items[k],B=r.items[k+1];
+      const isAlf=i=>/^[\u0622\u0623\u0625\u0627\uFE81-\uFE88]$/.test(i.s),isLam=i=>/^[\u0644\uFEDD-\uFEE0]$/.test(i.s);
+      if(isAlf(A)&&isLam(B)){const ov=Math.min(A.x+A.w,B.x+B.w)-Math.max(A.x,B.x);if(ov>Math.min(A.w,B.w)*0.35){r.items[k]=B;r.items[k+1]=A}}}
+    let t='';r.items.forEach((i,k)=>{if(k){const q=r.items[k-1];const gap=rtl?q.x-(i.x+i.w):i.x-(q.x+q.w);const mh=Math.max(i.h,q.h);if(gap>mh*2.2)t+='\t';else if(gap>mh*0.22&&!/\s$/.test(t)&&!/^\s/.test(i.s))t+=' '}t+=i.s});t=t.normalize('NFKC');
     const fx=fixRtl(t);const fl=fx!==t;t=fx;
     t=t.replace(/\s+([\u064B-\u0652\u0670])/g,'$1');
     t=t.replace(/([\u064B-\u0652\u0670])\1+/g,'$1');
@@ -189,6 +194,7 @@ function pageLines(tc,p,pw){
       return w;
     }).join(' ');
     t=t.replace(/اهلل/g,'الله');
+    t=t.replace(/(?:\.\s*){4,}/g,' …… ');
     t=t.replace(/\s+([:：،؛.؟?])(?=\s|$)/g,'$1');
     const h=Math.max(...r.items.filter(i=>i.s.trim()).map(i=>i.h),1);
     return {t:t.replace(/\s+/g,' ').trim(),y:r.y,h:Math.round(h*10)/10,p,x:Math.min(...r.items.map(i=>i.x)),flipped:fl?1:0};
@@ -226,10 +232,14 @@ function structure(lines){
       prev={heading:true,page:l.p,h:l.h,y:l.y};continue;
     }
     if(!cur)start('المقدمة',l.p,1);
+    if(l.t.includes('\t')){const cells=l.t.split('\t').map(x=>x.trim());while(cells.length&&!cells[cells.length-1])cells.pop();while(cells.length&&!cells[0])cells.shift();
+      const lt=cur.blocks[cur.blocks.length-1];
+      if(lt&&lt.k==='table'&&lt.rows[0].length===cells.length)lt.rows.push(cells);else cur.blocks.push({k:'table',rows:[cells]});
+      prev={heading:false,page:l.p,y:l.y,h:l.h};continue}
     const bm=bul.exec(l.t);
     const last=cur.blocks[cur.blocks.length-1];
     if(bm&&bm[0].length){cur.blocks.push({k:'li',t:l.t.replace(bul,'').trim()})}
-    else if(last&&last.k!=='h'&&prev&&!prev.heading&&prev.page===l.p&&(prev.y-l.y)<body*1.9&&last.k!=='def'){last.t+=' '+l.t}
+    else if(last&&last.k!=='h'&&last.k!=='table'&&prev&&!prev.heading&&prev.page===l.p&&(prev.y-l.y)<body*1.9&&last.k!=='def'){last.t+=' '+l.t}
     else cur.blocks.push({k:'p',t:l.t});
     prev={heading:false,page:l.p,y:l.y,h:l.h};
   }
@@ -254,7 +264,8 @@ const isQ=t=>{if(!t||/[:：]\s*$/.test(t))return false;return /[؟?]\s*$/.test(t
 const isA=t=>/^(ج|الإجابة|الاجابة|answer|a)\s*[:：.)\-]/i.test(t||'');
 function detect(secs){
   const bl=secs.flatMap(s=>s.blocks),nb=bl.length||1;
-  const txt=bl.map(b=>b.t||(b.a+' '+b.b)).join('\n');
+  const btxt=b=>b.t||(b.a?b.a+': '+b.b:(b.rows?b.rows.map(r=>r.join(' ')).join(' '):''));
+  const txt=bl.map(btxt).join('\n');
   const words=txt.split(/\s+/).length||1;
   const qs=bl.filter(b=>isQ(b.t||b.a)).length,li=bl.filter(b=>b.k==='li').length,defs=bl.filter(b=>b.k==='def').length;
   const nums=(txt.match(/\d[\d,.٫٬]*/g)||[]).length;
@@ -286,12 +297,14 @@ function secHtml(s,i,type){
     let qn=0,open=false,ans='';
     const flush=()=>{if(open){h+=`<button class="qa-btn">أظهر الإجابة</button><div class="qa">${ans||'<i>الإجابة مش مكتوبة في الملف</i>'}</div></div>`;open=false;ans=''}};
     s.blocks.forEach(b=>{
-      const t=b.t||(b.a+': '+b.b);
+      if(b.k==='table'){flush();h+='<table class="ptab" dir="auto">'+b.rows.map((r,ri)=>'<tr>'+r.map(cEl=>ri===0?`<th>${esc(cEl)}</th>`:`<td>${esc(cEl)}</td>`).join('')+'</tr>').join('')+'</table>';return}
+      const t=b.t||(b.a?b.a+': '+b.b:'');
       if(isQ(t)){flush();qn++;open=true;h+=`<div class="qcard"><div class="qn">${qn}</div><div class="qt" dir="auto">${esc(t)}</div><textarea class="qin" placeholder="اكتب إجابتك هنا..." rows="2"></textarea>`}
       else if(open)ans+=`<p dir="auto">${esc(t.replace(/^(ج|الإجابة|الاجابة|answer|a)\s*[:：.)\-]\s*/i,''))}</p>`;
       else h+=`<p dir="auto">${esc(t)}</p>`;
     });flush();
   }else s.blocks.forEach(b=>{
+    if(b.k==='table'){close();h+='<table class="ptab" dir="auto">'+b.rows.map((r,ri)=>'<tr>'+r.map(cEl=>ri===0?`<th>${esc(cEl)}</th>`:`<td>${T(cEl)}</td>`).join('')+'</tr>').join('')+'</table>';return}
     if(b.k==='li'){if(!ul){h+='<ul>';ul=true}h+=`<li class="pt" dir="auto">${T(b.t)}</li>`;return}
     close();
     if(b.k==='def')h+=`<div class="flip" dir="auto"><div class="fa">${esc(b.a)}<small>دوس تشوف الشرح</small></div><div class="fb">${esc(b.b)}</div></div>`;
@@ -317,7 +330,7 @@ function roadmap(secs){
 }
 function kpis(secs){
   const out=[];const re=/^(.{3,45}?)\s*[:：\-–]?\s*([-+]?\d[\d,.٫٬]*\s?(?:%|k|K|M|مليون|ألف|جنيه|ريال|دولار|\$|€)?)\s*$/;
-  secs.forEach(s=>s.blocks.forEach(b=>{let t=b.k==='def'?b.a+': '+b.b:b.t;t=t.replace(/%\s*(\d[\d.,٫]*)/,'$1%');if(t.length<70){const m=re.exec(t);if(m&&out.length<8)out.push([m[1].replace(/[:：]$/,''),m[2]])}}));
+  secs.forEach(s=>s.blocks.forEach(b=>{let t=b.k==='def'?b.a+': '+b.b:(b.t||'');t=t.replace(/%\s*(\d[\d.,٫]*)/,'$1%');if(t.length<70){const m=re.exec(t);if(m&&out.length<8)out.push([m[1].replace(/[:：]$/,''),m[2]])}}));
   if(out.length<2)return '';
   return `<div class="kpis"><b>أرقام مهمة</b><div class="kg">`+out.map(([l,v])=>{const p=/%/.test(v)?Math.min(100,parseFloat(v)):0;return `<div class="kpi"><div class="kv">${esc(v)}</div><div class="kl" dir="auto">${esc(l)}</div>${p?`<div class="kb"><i style="width:${p}%"></i></div>`:''}</div>`}).join('')+`</div></div>`;
 }
