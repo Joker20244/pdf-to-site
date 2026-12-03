@@ -9,7 +9,6 @@ inp.addEventListener('change',()=>inp.files[0]&&run(inp.files[0]));
 ['dragover','dragenter'].forEach(e=>drop.addEventListener(e,x=>{x.preventDefault();drop.classList.add('over')}));
 ['dragleave','drop'].forEach(e=>drop.addEventListener(e,x=>{x.preventDefault();drop.classList.remove('over')}));
 drop.addEventListener('drop',x=>{const f=x.dataTransfer.files[0];f&&run(f)});
-document.querySelectorAll('[data-sample-key]').forEach(b=>b.onclick=async()=>{try{b.textContent='بيحمل...';const r=await fetch(window.__SAMPLES[b.dataset.sampleKey]);const bl=await r.blob();run(new File([bl],b.dataset.sampleKey+'.pdf',{type:'application/pdf'}))}catch(e){b.textContent='حصل خطأ'}});
 document.querySelectorAll('[data-style]').forEach(b=>b.onclick=()=>setStyle(b.dataset.style));
 function setStyle(s){document.getElementById('pde').dataset.style=s;document.querySelectorAll('[data-style]').forEach(b=>b.classList.toggle('on',b.dataset.style===s))}
 setStyle('pastel');
