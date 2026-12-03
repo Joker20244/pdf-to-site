@@ -140,14 +140,23 @@ function fixRtl(t){
   return t;
 }
 function pageLines(tc,p,pw){
-  const it=tc.items.filter(i=>i.str).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],h:Math.abs(i.transform[3])||i.height||10,w:i.width,f:i.fontName}));
+  let it=tc.items.filter(i=>i.str).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],h:Math.abs(i.transform[3])||i.height||10,w:i.width,f:i.fontName}));
+  // lam-alef ligature glyphs: pdf.js emits [alef-variant (zero width)] [zero-width space] [ال] at one x. Real order is ال + variant; a lone [space][ال] pair is لا reversed.
+  {const AF=/^[\u0622\u0623\u0625\u0627]$/;
+   it.forEach((i,k)=>{if(i.s!=='\u0627\u0644')return;
+     const same=j=>it[j]&&Math.abs(it[j].x-i.x)<0.05&&Math.abs(it[j].y-i.y)<0.5&&it[j].w<0.05;
+     let j=k-1,sp=false;while(same(j)&&!it[j].s.trim()){sp=true;j--}
+     if(same(j)&&AF.test(it[j].s)){i.s='\u0627\u0644'+it[j].s;it[j].s='';for(let q=j+1;q<k;q++)it[q].s=''}
+     else if(sp){i.s='\u0644\u0627';for(let q=j+1;q<k;q++)it[q].s=''}});
+   it=it.filter(i=>i.s)}
   const mid=pw/2;const cross=it.filter(i=>i.x<mid-4&&i.x+i.w>mid+4&&i.s.trim().length>3).length;
   const L=it.filter(i=>i.x+i.w/2<mid).length,R=it.length-L;
   const rws=[];for(const i of it){const r=rws.find(r=>Math.abs(r.y-i.y)<Math.max(2,i.h*0.4));r?r.items.push(i):rws.push({y:i.y,items:[i]})}
   const fullW=rws.filter(r=>Math.min(...r.items.map(i=>i.x))<mid-10&&Math.max(...r.items.map(i=>i.x+i.w))>mid+10).length;
   const two=pw&&it.length>40&&rws.length>=6&&fullW<=rws.length*0.25&&cross<=it.length*0.04&&L>it.length*0.3&&R>it.length*0.3;
   const arab=it.filter(i=>/[\u0590-\u08FF\uFB50-\uFEFF]/.test(i.s)).length>it.length/2;
-  const side=i=>two?((i.x+i.w/2<mid)?(arab?1:0):(arab?0:1)):0;
+  const wideY=two?rws.filter(r=>Math.min(...r.items.map(i=>i.x))<mid-10&&Math.max(...r.items.map(i=>i.x+i.w))>mid+10).map(r=>r.y):[];
+  const side=i=>two?(wideY.some(y=>Math.abs(y-i.y)<Math.max(2,i.h*0.4))?0:((i.x+i.w/2<mid)?(arab?1:0):(arab?0:1))):0;
   it.sort((a,b)=>side(a)-side(b)||b.y-a.y||a.x-b.x);
   const rows=[];
   for(const i of it){const sd=side(i);const r=rows.find(r=>r.sd===sd&&Math.abs(r.y-i.y)<Math.max(2,i.h*0.4));r?r.items.push(i):rows.push({y:i.y,sd,items:[i]})}
@@ -179,6 +188,7 @@ function pageLines(tc,p,pw){
       if(tn&&core.indexOf('\u064B')<core.length-1)return core.replace(/\u064B/g,'')+'\u064B'.repeat(tn)+tail;
       return w;
     }).join(' ');
+    t=t.replace(/اهلل/g,'الله');
     t=t.replace(/\s+([:：،؛.؟?])(?=\s|$)/g,'$1');
     const h=Math.max(...r.items.filter(i=>i.s.trim()).map(i=>i.h),1);
     return {t:t.replace(/\s+/g,' ').trim(),y:r.y,h:Math.round(h*10)/10,p,x:Math.min(...r.items.map(i=>i.x)),flipped:fl?1:0};
