@@ -150,6 +150,7 @@ function pageLines(tc,p,pw){
     r.items.filter(i=>mkRe.test(i.s)&&i.s.trim()).forEach(m=>{
       const cx=m.x+m.w/2;let best=null,bk=1e18;
       bases.forEach(b=>{const lo=b.x,hi=b.x+b.w;const d=cx<lo?lo-cx:(cx>hi?cx-hi:0);const key=d*1e6+Math.abs(cx-(lo+hi)/2);if(key<bk){bk=key;best=b}});
+      if(rtl){let bl=null,bdl=1e18;bases.forEach(b=>{const bc=b.x+b.w/2;if(bc<=cx){const d=cx-bc;if(d<bdl){bdl=d;bl=b}}});if(bl&&bdl<14)best=bl}
       if(best)best.s+=m.s.replace(/\s+/g,'');
     });
     if(bases.length)r.items=bases;
@@ -172,7 +173,7 @@ function pageLines(tc,p,pw){
     t=t.replace(/\s+([:：،؛.؟?])(?=\s|$)/g,'$1');
     const h=Math.max(...r.items.filter(i=>i.s.trim()).map(i=>i.h),1);
     return {t:t.replace(/\s+/g,' ').trim(),y:r.y,h:Math.round(h*10)/10,p,x:Math.min(...r.items.map(i=>i.x)),flipped:fl?1:0};
-  }).filter(l=>l.t&&/[\u0600-\u06FFA-Za-z0-9٠-٩]/.test(l.t)&&!/^\d{1,2}\/\d{1,2}\/\d{2,4},?\s.*(AM|PM)?$/.test(l.t)&&!/^file:\/\//.test(l.t)&&!/^\d+\/\d+$/.test(l.t));
+  }).filter(l=>l.t&&/[\u0621-\u064A\u0671-\u06D3A-Za-z0-9٠-٩]/.test(l.t)&&!/^\d{1,2}\/\d{1,2}\/\d{2,4},?\s.*(AM|PM)?$/.test(l.t)&&!/^file:\/\//.test(l.t)&&!/^\d+\/\d+$/.test(l.t));
 }
 function cleanLines(lines,np){
   const norm=t=>t.replace(/[0-9٠-٩]+/g,'#').replace(/\s+/g,' ').trim().toLowerCase();
