@@ -1,0 +1,38 @@
+<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PDF لموقع تفاعلي — ستايل السبورة</title><link rel="stylesheet" href="fonts-1.css"><link rel="stylesheet" href="fonts-2.css"><link rel="stylesheet" href="fonts-3.css"><link rel="stylesheet" href="fonts-4.css"><link rel="stylesheet" href="fonts-5.css"><link rel="stylesheet" href="fonts-6.css"><link rel="stylesheet" href="fonts-7.css"><style>body{margin:0}#pde{min-height:100vh}</style></head><body><div id="pde" data-style="pastel" dir="rtl">
+<div class="top"><b>📄 → 🌐 PDF لموقع تفاعلي</b>
+<button data-style="pastel" class="on">باستيل السبورة</button><button data-style="board">سبورة</button><button data-style="joker">ستايل جوكر</button><button data-style="satreen">سطرين</button><button data-style="paper">ورق</button><button data-style="night">ليلي</button><button id="dl">نزّل الموقع</button><button id="newbtn">PDF جديد</button></div>
+<div class="wrap">
+<div id="start"><label id="drop"><div class="ic">📄</div><h1>اسحب الـ PDF هنا</h1><div>أو دوس واختار ملف · بيتحول لصفحة تفاعلية في ثواني</div><div class="small" style="margin-top:12px">كل حاجة بتتم على جهازك، مفيش رفع لأي مكان</div><div class="samples">جرّب من غير ملف: <button type="button" data-sample-key="lesson">درس نحو</button> <button type="button" data-sample-key="quiz">أسئلة</button> <button type="button" data-sample-key="story">قصة</button> <button type="button" data-sample-key="report">تقرير</button></div></label><input id="file" type="file" accept="application/pdf" hidden></div>
+<div id="load" hidden><div class="spin"></div><div id="loadtxt">...</div></div>
+<div id="site" hidden><div id="site-inner"></div></div>
+</div>
+</div><script>window.__OCRT_URL="ocrt.txt";window.__OCRW_PARTS=45;Promise.all([fetch("fonts-1.css").then(r=>r.text()),fetch("fonts-2.css").then(r=>r.text()),fetch("fonts-3.css").then(r=>r.text()),fetch("fonts-4.css").then(r=>r.text()),fetch("fonts-5.css").then(r=>r.text()),fetch("fonts-6.css").then(r=>r.text()),fetch("fonts-7.css").then(r=>r.text())]).then(ts=>{window.__ENGINE_CSS=ts.join("\n")});</script><script src="samples-1.js"></script><script src="samples-2.js"></script><script src="boot.js"></script><pre id="testout" style="direction:ltr;text-align:left;font-size:11px;white-space:pre-wrap"></pre>
+<script>
+window.addEventListener('load',async()=>{
+const out=document.getElementById('testout');
+const log=o=>{out.textContent+=JSON.stringify(o)+'\n'};
+const tests=['lesson','quiz','story','report','diacritics','reversed'];
+await new Promise(r=>setTimeout(r,1500));
+for(const name of tests){
+  try{
+    const b64=await (await fetch('tests/'+name+'.b64')).text();
+    const bin=atob(b64.replace(/\s+/g,''));
+    const u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+    const f=new File([u8],name+'.pdf',{type:'application/pdf'});
+    await window.__PDE.run(f);
+    const D=document;
+    const doc=D.getElementById('doc');
+    const type=doc?doc.dataset.type:'NONE';
+    const tw=D.querySelector('.tw')?D.querySelector('.tw').innerText:'';
+    const secs=[...D.querySelectorAll('.sec h2')].map(h=>h.textContent);
+    const defs=D.querySelectorAll('.flip').length;
+    const qs=D.querySelectorAll('.qcard').length;
+    const kpis=[...D.querySelectorAll('.kpi')].map(k=>k.innerText.replace(/\n/g,'='));
+    const bd=D.querySelector('.sec .body');
+    const sample=bd?bd.innerText.slice(0,250):'';
+    log({test:name,type,tw:tw.slice(0,120),secs,defs,qs,kpis,sample});
+  }catch(e){log({test:name,error:String(e&&e.message||e)})}
+}
+out.textContent+='ALL DONE\n';
+});
+</script></body></html>
